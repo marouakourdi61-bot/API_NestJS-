@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { EventsService } from './events.service.js';
 import { CreateEventDto } from './dto/create-event.dto.js';
 import { UpdateEventDto } from './dto/update-event.dto.js';
@@ -11,8 +11,21 @@ export class EventsController {
     ) { }
 
     @Get()
-    findAll() {
-        return this.eventsService.findAll();
+    findAll(
+        @Query('category') category?: string,
+        @Query('search') search?: string,
+        @Query('startDate') startDate?: string,
+        @Query('endDate') endDate?: string,
+        @Query('page') page?: string,
+        @Query('limit') limit?: string,
+
+    ) {
+        return this.eventsService.findAll(category, search, startDate, endDate, page, limit);
+    }
+
+    @Get(':id')
+    findOne(@Param('id') id: string) {
+        return this.eventsService.findOne(id);
     }
 
     @Post()

@@ -5,6 +5,7 @@ import { Event } from './schemas/event.schema.js';
 import { CreateEventDto } from './dto/create-event.dto.js';
 import { UpdateEventDto } from './dto/update-event.dto.js';
 
+
 @Injectable()
 export class EventsService {
     constructor(
@@ -14,8 +15,51 @@ export class EventsService {
 
 
 
-    findAll() {
-        return this.eventModel.find().exec();
+    findAll(category?: string, search?: string, startDate?: string, endDate?: string, page?: string, limit?: string) {
+        const filter: any = {};
+        const currentPage = Number(page) || 1;
+        const itemsPerPage = Number(limit) || 10;
+
+        const skip = (currentPage - 1) * itemsPerPage;
+
+
+        if (category) {
+            filter['ticketCategories.name'] = category;
+        }
+
+        if (search) {
+            filter.$or = [
+                { title: { $regex: search, $options: 'i' } },
+                { description: { $regex: search, $options: 'i' } },
+            ]
+        }
+
+        if (startDate || endDate) {
+            filter.date = {};
+
+            if (startDate) {
+                filter.date.$gte = new Date(startDate);
+            }
+
+            if (endDate) {
+                filter.date.$lte = new Date(endDate);
+            }
+        }
+        return this.eventModel
+            .find(filter)
+            .skip(skip)
+            .limit(itemsPerPage)
+            .exec();
+    }
+
+    async findOne(id: string) {
+        const event = await this.eventModel.findById(id).exec();
+
+        if (!event) {
+            throw new NotFoundException('Événement introuvable.');
+        }
+
+        return event;
     }
 
     async create(createEventDto: CreateEventDto) {
@@ -48,4 +92,7 @@ export class EventsService {
 
         return deletedEvent;
     }
+
+
+
 }
