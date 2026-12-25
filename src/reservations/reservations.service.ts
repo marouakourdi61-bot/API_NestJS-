@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Reservation } from './schemas/reservation.schema.js';
@@ -16,8 +16,103 @@ export class ReservationsService {
         private readonly eventModel: Model<Event>,
     ) { }
 
-    findAll() {
-        return [];
+    findAll(status?: string, eventId?: string) {
+        const filter: any = {};
+        if (status) {
+            filter.status = status;
+        }
+
+        if (eventId) {
+            filter.eventId = eventId;
+        }
+
+        return this.reservationModel.find(filter).populate('eventId').exec();
+    }
+
+
+    async findOne(id: string) {
+        const reservation = await this.reservationModel
+            .findById(id)
+            .populate('eventId')
+            .exec();
+
+        if (!reservation) {
+            throw new NotFoundException('Réservation introuvable');
+        }
+        return reservation;
+    }
+
+
+    async cancel(id: string) {
+        const session = await this.eventModel.db.startSession();
+
+        try {
+            const cancelledReservation = await session.withTransaction(async () => {
+
+                const reservation = await this.reservationModel
+                    .findById(id)
+                    .session(session)
+                    .exec();
+
+                if (!reservation) {
+                    throw new NotFoundException('Reservation introuvable');
+                }
+
+                if (reservation.status === 'cancelled') {
+                    throw new ConflictException('Cette réservation est déjà annulée')
+                }
+
+                const updatedReservation = await this.reservationModel.findOneAndUpdate(
+                    {
+                        _id: id,
+                        status: 'confirmed',
+                    },
+                    {
+                        $set: { status: 'cancelled' },
+                    },
+                    {
+                        new: true,
+                        session,
+                    },
+                ).exec();
+
+                if (!updatedReservation) {
+                    throw new ConflictException('Cette réservation est déjà annulée');
+                }
+
+                const updatedEvent = await this.eventModel.findOneAndUpdate(
+                    {
+                        _id: reservation.eventId,
+                        ticketCategories: {
+                            $elemMatch: {
+                                name: reservation.category,
+                            },
+                        },
+                    },
+                    {
+                        $inc: {
+                            'ticketCategories.$.availableStock': reservation.quantity,
+                        },
+                    },
+                    {
+                        new: true,
+                        session,
+                    },
+                ).exec();
+
+                if (!updatedEvent) {
+                    throw new NotFoundException(
+                        'Événement ou catégorie de billet introuvable.',
+                    );
+                }
+                return updatedReservation;
+            });
+
+            return cancelledReservation;
+            
+        } finally {
+            await session.endSession();
+        }
     }
 
     async create(createReservationDto: CreateReservationDto) {
